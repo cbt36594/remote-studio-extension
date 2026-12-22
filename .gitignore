@@ -11,3 +11,6 @@ devices/
 history-devices/
 access-token
 *.log
+versions/
+dist/
+*.bak-*

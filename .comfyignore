@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+versions/
+*.bak-*
+test_*.py
+.DS_Store

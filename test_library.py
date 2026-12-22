@@ -112,13 +112,15 @@ class MediaTests(unittest.TestCase):
         paths = SimpleNamespace(get_output_directory=lambda: "/other", get_input_directory=lambda: "/in",
                                 get_temp_directory=lambda: "/tmp")
         web = SimpleNamespace(json_response=lambda data, **kw: data, HTTPForbidden=PermissionError,
-                              HTTPBadRequest=ValueError, FileResponse=lambda path, **kw: path)
+                              HTTPBadRequest=ValueError, HTTPNotFound=KeyError,
+                              HTTPServiceUnavailable=RuntimeError, FileResponse=lambda path, **kw: path)
         package = Path(__file__).parent
         spec = importlib.util.spec_from_file_location("test_studio", package / "__init__.py")
-        ext = importlib.util.module_from_spec(spec)
-        with patch.dict(sys.modules, {"test_studio": ext, "server": server, "folder_paths": paths,
+        shell = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {"test_studio": shell, "server": server, "folder_paths": paths,
                                       "aiohttp": SimpleNamespace(web=web)}):
-            spec.loader.exec_module(ext)
+            spec.loader.exec_module(shell)
+        ext = shell.runtime()
         self._audio_checks(ext)
         original_import = builtins.__import__
         mocked_recycle = Mock()

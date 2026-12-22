@@ -91,13 +91,15 @@ class HistoryTests(unittest.TestCase):
         route = lambda name: lambda handler: handler
         host = SimpleNamespace(routes=SimpleNamespace(get=route, post=route))
         server = SimpleNamespace(PromptServer=SimpleNamespace(instance=host))
-        web = SimpleNamespace(json_response=lambda data, **kw: data, HTTPForbidden=PermissionError)
+        web = SimpleNamespace(json_response=lambda data, **kw: data, HTTPForbidden=PermissionError,
+                              HTTPBadRequest=ValueError, HTTPNotFound=KeyError, HTTPConflict=RuntimeError)
         path = Path(__file__).parent / "__init__.py"
         spec = importlib.util.spec_from_file_location("history_host", path)
-        ext = importlib.util.module_from_spec(spec)
-        with patch.dict(sys.modules, {"history_host": ext, "server": server, "folder_paths": SimpleNamespace(),
+        shell = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {"history_host": shell, "server": server, "folder_paths": SimpleNamespace(),
                                       "aiohttp": SimpleNamespace(web=web)}):
-            spec.loader.exec_module(ext)
+            spec.loader.exec_module(shell)
+        ext = shell.runtime()
 
         secret = "a" * 64
         digest = hashlib.sha256(secret.encode()).hexdigest()
