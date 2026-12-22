@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+.env
+.env.*
+desktop-data/
+RemoteStudio/
+history/
+backups/
+devices/
+history-devices/
+access-token
+*.log
