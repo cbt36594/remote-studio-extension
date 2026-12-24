@@ -1,4 +1,4 @@
-"""Hot-reloadable runtime for Remote Studio ComfyUI extension (v5)."""
+"""Hot-reloadable runtime for Remote Studio ComfyUI extension (v6)."""
 import asyncio
 import hashlib
 import ipaddress
@@ -14,7 +14,7 @@ from . import history
 from . import library
 from . import updater
 
-EXTENSION_VERSION = 5
+EXTENSION_VERSION = 6
 
 _cache = {}
 _lock = asyncio.Lock()
@@ -617,6 +617,176 @@ async def trash(request):
     return web.json_response({"trashed": True, "message": "電腦作品已移至資源回收筒。"})
 
 
+def _delete_toybox_job(port, job_id):
+    """Ask the verified local Toybox on `port` to remove `job_id` and its exclusive output files.
+
+    Returns removed count (0 means not in Toybox jobs.json), or None if Toybox refused/failed.
+    """
+    import http.client
+    import json
+
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        payload = json.dumps({"id": job_id}).encode("utf-8")
+        conn.request("POST", "/api/jobs/remove-with-video", body=payload,
+                     headers={"Content-Type": "application/json", "Content-Length": str(len(payload))})
+        response = conn.getresponse()
+        raw = response.read(65536)
+        if response.status != 200:
+            return None
+        data = json.loads(raw)
+        return int(data.get("removed", 0)) if isinstance(data, dict) else None
+    except (OSError, ValueError, TypeError, http.client.HTTPException):
+        return None
+    finally:
+        conn.close()
+
+
+def _collect_string_filenames(value, exts, out):
+    if isinstance(value, dict):
+        for child in value.values():
+            _collect_string_filenames(child, exts, out)
+    elif isinstance(value, list):
+        for child in value:
+            _collect_string_filenames(child, exts, out)
+    elif isinstance(value, str) and value:
+        name = Path(value).name
+        if Path(name).suffix.lower() in exts:
+            out.add(name.casefold())
+
+
+def _toybox_referenced_names(port):
+    """Return (job_refs, library_video_refs) from local Toybox, or (None, None) on error."""
+    import http.client
+    import json
+
+    all_media = library.VIDEO | library.IMAGE | library.AUDIO | {".safetensors"}
+    video_media = library.VIDEO | {".safetensors"}
+    job_refs = set()
+    lib_video_refs = set()
+    for route, target, exts in (("/api/jobs", job_refs, all_media),
+                                ("/api/library", lib_video_refs, video_media)):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            conn.request("GET", route)
+            response = conn.getresponse()
+            if response.status != 200:
+                return None, None
+            data = json.loads(response.read(16 << 20))
+            _collect_string_filenames(data, exts, target)
+        except (OSError, ValueError, TypeError, http.client.HTTPException):
+            return None, None
+        finally:
+            conn.close()
+    return job_refs, lib_video_refs
+
+
+def _safe_output_path(root, entry):
+    """Resolve a recorded output file descriptor strictly inside `root` without trusting absolute paths."""
+    if not isinstance(entry, dict):
+        return None
+    parts = None
+    filename = entry.get("filename")
+    if isinstance(filename, str) and filename and entry.get("type", "output") == "output":
+        subfolder = entry.get("subfolder") or ""
+        if not isinstance(subfolder, str):
+            return None
+        parts = ([p for p in subfolder.split("/") if p] if subfolder else []) + [filename]
+    else:
+        rel_path = entry.get("path")
+        if isinstance(rel_path, str) and rel_path.startswith("/outputs/"):
+            tail = rel_path[len("/outputs/"):]
+            if tail and "/" not in tail and "\\" not in tail:
+                parts = [tail]
+    if not parts:
+        return None
+    if any(not part or part.startswith(".") or part.endswith((" ", "."))
+           or any(c in part for c in '/\\:\x00\r\n') for part in parts):
+        return None
+    try:
+        if not root.is_dir() or root.parent == root or not library._ordinary(root, True) or root.resolve(strict=True) != root:
+            return None
+        path = root
+        for index, part in enumerate(parts):
+            path = path / part
+            if not library._ordinary(path, directory=index < len(parts) - 1):
+                return None
+        if path.resolve(strict=True) != path or root not in path.parents:
+            return None
+    except OSError:
+        return None
+    if path.suffix.lower() not in (library.VIDEO | library.IMAGE | library.AUDIO):
+        return None
+    return path
+
+
+def _remove_media_file(path):
+    """Move `path` to the Windows Recycle Bin when available, otherwise unlink."""
+    try:
+        if _can_trash():
+            send2trash(str(path))
+            return
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _cleanup_deleted_jobs(store, deleted_jobs):
+    """Best-effort cleanup of output files belonging to newly deleted history entries."""
+    if not deleted_jobs:
+        return
+    if store.service == "toybox":
+        roots = _toybox_roots(store.port)
+        output_str = roots.get("toybox_output")
+        if not output_str:
+            return
+        orphan_jobs = []
+        for job in deleted_jobs:
+            job_id = job.get("id")
+            removed = _delete_toybox_job(store.port, job_id) if isinstance(job_id, str) and job_id else 0
+            if removed == 0 and job.get("files"):
+                orphan_jobs.append(job)
+        if not orphan_jobs:
+            return
+        job_refs, lib_video_refs = _toybox_referenced_names(store.port)
+        if job_refs is None:
+            return
+        keep_all = job_refs | store.referenced_filenames()
+        keep_videos = keep_all | lib_video_refs
+        output_root = Path(output_str)
+        seen = set()
+        for job in orphan_jobs:
+            for entry in job.get("files") or []:
+                path = _safe_output_path(output_root, entry)
+                if path is None or path in seen:
+                    continue
+                seen.add(path)
+                name_key = path.name.casefold()
+                if path.suffix.lower() in library.IMAGE:
+                    if name_key in keep_all:
+                        continue
+                elif name_key in keep_videos:
+                    continue
+                _remove_media_file(path)
+    elif store.service == "comfyui":
+        get_out = getattr(folder_paths, "get_output_directory", None)
+        if not callable(get_out):
+            return
+        try:
+            output_root = Path(get_out()).resolve()
+        except OSError:
+            return
+        keep = store.referenced_filenames()
+        seen = set()
+        for job in deleted_jobs:
+            for entry in job.get("files") or []:
+                path = _safe_output_path(output_root, entry)
+                if path is None or path in seen or path.name.casefold() in keep:
+                    continue
+                seen.add(path)
+                _remove_media_file(path)
+
+
 async def history_sync(request):
     _check(request)
     secret = request.headers.get("X-Studio-Device", "")
@@ -632,7 +802,10 @@ async def history_sync(request):
         # Compatibility probe for previous phone builds, without prompting.
         if body.get("probe"):
             return web.json_response(dict(protocol=1, approved=True))
-        result = await asyncio.to_thread(store.exchange, body, device)
+        deleted_jobs = []
+        result = await asyncio.to_thread(store.exchange, body, device, deleted_jobs=deleted_jobs)
+        if deleted_jobs:
+            await asyncio.to_thread(_cleanup_deleted_jobs, store, deleted_jobs)
         _watch(store)
         return web.json_response(result, headers={"Cache-Control": "no-store"})
     except (ValueError, TypeError, KeyError):

@@ -87,7 +87,7 @@ def _http_get_bytes(url, max_bytes, timeout=20, allow_hosts=ALLOWED_DOWNLOAD_HOS
     request = urllib.request.Request(
         url,
         headers={
-            "User-Agent": "RemoteStudio-Extension-Updater/5",
+            "User-Agent": "RemoteStudio-Extension-Updater/6",
             "Accept": "application/json, application/octet-stream, */*",
         },
         method="GET",

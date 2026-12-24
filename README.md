@@ -1,6 +1,6 @@
 # Remote Studio Extension
 
-Remote Studio 的 ComfyUI 電腦端擴充，供搭配的 iPhone 與 Android App 讀取電腦作品、同步生成紀錄，並支援免重啟熱重載自動更新。也能偵測同機 Toybox 的輸出目錄。此儲存庫提供擴充原始碼，目前擴充版本為 **5**（薄外殼版本 **1**）。
+Remote Studio 的 ComfyUI 電腦端擴充，供搭配的 iPhone 與 Android App 讀取電腦作品、同步生成紀錄，並支援免重啟熱重載自動更新。也能偵測同機 Toybox 的輸出目錄。此儲存庫提供擴充原始碼，目前擴充版本為 **6**（薄外殼版本 **1**）。
 
 ## 功能
 
@@ -8,6 +8,7 @@ Remote Studio 的 ComfyUI 電腦端擴充，供搭配的 iPhone 與 Android App 
 - 將 App 生成紀錄保存在電腦端 JSON，供不同裝置同步，包含提示詞、進度、完成及明確失敗狀態。
 - Windows 上經裝置授權後，將已核對且未變更的輸出媒體移至資源回收筒。失敗不會改用永久刪除。
 - 從同機 Toybox 素材庫的影片提取 MP3 音訊，再匯入 Toybox 素材庫，需要可用的 FFmpeg。
+- **v6 刪除同步紀錄時連同清理輸出檔**：手機刪除同步的 Toybox 生成紀錄時，自動通知同機 Toybox 移除任務並刪除專屬影片、圖片與 Latent（仍被其他紀錄或素材庫引用的檔案會保留）；若紀錄已不在 Toybox 清單或為 ComfyUI 任務，則安全核對輸出目錄並清理未被引用的輸出檔（Windows 上優先移至資源回收筒）。
 - **v5 免重啟熱重載自動更新**：採穩定薄外殼（`__init__.py`）搭配版本子目錄（`versions/vX/`）動態載入 `runtime.py` 與輔助模組。電腦端主動以背景快取檢查本儲存庫的 GitHub Releases（`releases/latest/download/manifest.json`），經 App 確認後下載並驗證檔案白名單、整體與逐檔 SHA-256 及 Python 語法，熱切換生效且保留既有 `library.SESSION`，無需重啟 ComfyUI／Toybox，亦不跳出 Windows 彈窗；載入異常時自動保留原版。
 
 本擴充新增 HTTP API，沒有額外的工作流節點。Toybox 的一般播放與下載可使用其原生介面，並非所有操作都需要此擴充。
@@ -63,7 +64,7 @@ Windows 資料位於 `%LOCALAPPDATA%/RemoteStudio/history`，其他系統使用�
 - 縮圖使用該環境既有的 Pillow / PyAV，不支援的格式仍保留作品列。
 - Windows 回收使用 Send2Trash，優先使用已安裝版本，並附帶官方 `2.2.0` 純 Python wheel 作為 Windows 備援（授權見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
 - 音訊提取使用 PATH 上的 FFmpeg，或環境既有的 `imageio_ffmpeg`。本儲存庫沒有附帶 FFmpeg。
-- HTTP 能力回應中的 `extension_version` 為 `5`，`shell_version` 為 `1`，`self_update` 為 `true`，協定版本為 `2`。
+- HTTP 能力回應中的 `extension_version` 為 `6`，`shell_version` 為 `1`，`self_update` 為 `true`，協定版本為 `2`。
 
 ## 驗證與開發
 

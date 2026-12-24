@@ -158,7 +158,7 @@ class Store:
                     active=doc.get("job", {}).get("state") not in FINAL and "job" in doc,
                     tag=[stat.st_mtime_ns, stat.st_size])
 
-    def exchange(self, body, owner):
+    def exchange(self, body, owner, *, deleted_jobs=None):
         known = body.get("known", {})
         edits = body.get("updates", [])
         if not isinstance(body.get("deleted", []), list):
@@ -196,6 +196,12 @@ class Store:
                 doc = dict(id=key, rev=secrets.token_hex(16), updated=int(time.time()))
                 if key in deleted:
                     doc["deleted"] = True
+                    if deleted_jobs is not None:
+                        old_job = old.get("job")
+                        if isinstance(old_job, dict):
+                            deleted_jobs.append(old_job)
+                        else:
+                            deleted_jobs.append({"id": key, "service": self.service, "files": []})
                 else:
                     job = merge(old.get("job"), updates[key], known.get(key) == old.get("rev"))
                     if old.get("job") == job:
@@ -236,6 +242,30 @@ class Store:
             index, _ = self.index()
             return [json.loads(self.path(row["id"]).read_bytes()) for name, row in index.items()
                     if name.startswith(f"{self.service}/{self.port}-") and row.get("active")]
+
+    def referenced_filenames(self):
+        names = set()
+        with locked(self.root):
+            if not self.folder.is_dir():
+                return names
+            for path in self.folder.glob(f"{self.port}-*.json"):
+                try:
+                    doc = json.loads(path.read_bytes())
+                except (OSError, ValueError):
+                    continue
+                if not isinstance(doc, dict) or doc.get("deleted"):
+                    continue
+                job = doc.get("job")
+                if not isinstance(job, dict):
+                    continue
+                for entry in job.get("files") or []:
+                    if not isinstance(entry, dict):
+                        continue
+                    for field in ("filename", "name", "path"):
+                        val = entry.get(field)
+                        if isinstance(val, str) and val:
+                            names.add(Path(val).name.casefold())
+        return names
 
 
 def completed(job, row):
