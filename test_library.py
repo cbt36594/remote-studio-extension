@@ -185,12 +185,19 @@ class MediaTests(unittest.TestCase):
         request.headers["X-Studio-Device"] = "a" * 64
         paths.get_output_directory = lambda: str(self.root)
         ext._can_trash = lambda: True
-        ext._approved = lambda device, kind: kind == "image"
+        self.assertFalse(hasattr(ext, "_approved"))
         moved = self.root.parent / "recycled.jpg"
         ext.send2trash = lambda path: Path(path).rename(moved)
         self.assertTrue(asyncio.run(ext.trash(request))["trashed"])
         self.assertFalse(pic.exists())
         self.assertEqual(moved.read_bytes(), b"fixture")
+        vid = self.file("clip.mp4")
+        request.query = {"kind": "video", "id": ext.library.item(self.root, vid)["media_id"], "filename": "clip.mp4", "subfolder": ""}
+        moved_vid = self.root.parent / "recycled.mp4"
+        ext.send2trash = lambda path: Path(path).rename(moved_vid)
+        self.assertTrue(asyncio.run(ext.trash(request))["trashed"])
+        self.assertFalse(vid.exists())
+        self.assertEqual(moved_vid.read_bytes(), b"fixture")
         old = self.file("sub/old.png")
         with patch.dict(os.environ, {"LOCALAPPDATA": str(self.root.parent)}):
             store = ext.history.Store(self.root.parent / "RemoteStudio/history", "comfyui", 8188)

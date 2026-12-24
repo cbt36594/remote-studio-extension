@@ -1,7 +1,7 @@
 [project]
 name = "remote-studio-extension"
 description = "Remote Studio desktop extension for ComfyUI and Toybox: scoped output media browsing, synced generation history, Recycle Bin trash, audio extraction, and hot-reload updates."
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
   "psutil>=5.9",
   "Send2Trash>=1.8.3",

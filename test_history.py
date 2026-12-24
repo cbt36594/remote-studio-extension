@@ -198,6 +198,8 @@ class HistoryTests(unittest.TestCase):
 
         orphan_png = tb_out / "H3Toybox" / "img_orphan.png"
         orphan_png.write_bytes(b"PNG1")
+        tb_comfy_png = comfy_out / "tb_comfy_orphan.png"
+        tb_comfy_png.write_bytes(b"TBC1")
         shared_png = tb_out / "H3Toybox" / "img_shared.png"
         shared_png.write_bytes(b"PNG2")
         lib_vid = tb_out / "lib_video.mp4"
@@ -234,6 +236,7 @@ class HistoryTests(unittest.TestCase):
             dict(id="tb1", service="toybox", state="done", files=[dict(filename="in_toybox.png", subfolder="H3Toybox", type="output")]),
             dict(id="tb_orphan", service="toybox", state="done", files=[
                 dict(filename="img_orphan.png", subfolder="H3Toybox", type="output"),
+                dict(filename="tb_comfy_orphan.png", subfolder="", type="output"),
                 dict(filename="img_shared.png", subfolder="H3Toybox", type="output"),
                 dict(path="/outputs/lib_video.mp4"),
                 dict(filename="../outside.png", subfolder="", type="output"),
@@ -260,6 +263,7 @@ class HistoryTests(unittest.TestCase):
             # tb_orphan fell back to safe local removal: orphan_png deleted (even though library has display name),
             # shared_png preserved (referenced by tb_keep), lib_video preserved (referenced by library), outside untouched!
             self.assertFalse(orphan_png.exists())
+            self.assertFalse(tb_comfy_png.exists())
             self.assertTrue(shared_png.exists())
             self.assertTrue(lib_vid.exists())
             self.assertTrue(outside_png.exists())

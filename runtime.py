@@ -1,4 +1,4 @@
-"""Hot-reloadable runtime for Remote Studio ComfyUI extension (v6)."""
+"""Hot-reloadable runtime for Remote Studio ComfyUI extension (v7)."""
 import asyncio
 import hashlib
 import ipaddress
@@ -14,7 +14,7 @@ from . import history
 from . import library
 from . import updater
 
-EXTENSION_VERSION = 6
+EXTENSION_VERSION = 7
 
 _cache = {}
 _lock = asyncio.Lock()
@@ -510,24 +510,6 @@ async def content(request):
     return web.FileResponse(path, headers={"Cache-Control": "no-store"})
 
 
-def _approved(device, kind="video"):
-    # Never pop a PC dialog for a read. Windows approval is per phone and
-    # revocable by removing its grant. The secret itself is not stored here.
-    import ctypes
-    digest = hashlib.sha256(device.encode()).hexdigest()
-    grant = Path(os.environ["LOCALAPPDATA"]) / "RemoteStudio" / "devices" / (digest if kind == "video" else "media-" + digest)
-    if grant.is_file():
-        return True
-    label = "影片" if kind == "video" else "圖片及音訊"
-    message = (f"允許這支手機將電腦輸出的{label}移至資源回收筒？\n"
-               "請比對手機識別碼 " + digest[:8] + "。若非本人操作請拒絕。")
-    if ctypes.windll.user32.MessageBoxW(None, message, "Remote Studio", 0x124) != 6:
-        return False
-    grant.parent.mkdir(parents=True, exist_ok=True)
-    grant.touch()
-    return True
-
-
 def _saved_outputs(job_id, port):
     root = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "RemoteStudio" / "history"
     if not isinstance(job_id, str) or not re.fullmatch("[a-zA-Z0-9_-]{1,128}", job_id):
@@ -606,8 +588,6 @@ async def trash(request):
                 raise web.HTTPForbidden()
             if request.query.get("filename") is not None and (
                     request.query["filename"] != fresh["filename"] or request.query.get("subfolder", "") != fresh["subfolder"]):
-                raise web.HTTPForbidden()
-            if not await asyncio.to_thread(_approved, device, kind):
                 raise web.HTTPForbidden()
             await asyncio.to_thread(library.recycle, root, key, send2trash, kind)
             if path.exists():
@@ -754,10 +734,23 @@ def _cleanup_deleted_jobs(store, deleted_jobs):
         keep_all = job_refs | store.referenced_filenames()
         keep_videos = keep_all | lib_video_refs
         output_root = Path(output_str)
+        comfy_root = None
+        get_out = getattr(folder_paths, "get_output_directory", None)
+        if callable(get_out):
+            try:
+                comfy_root = Path(get_out()).resolve()
+            except OSError:
+                comfy_root = None
         seen = set()
         for job in orphan_jobs:
             for entry in job.get("files") or []:
                 path = _safe_output_path(output_root, entry)
+                if path is None and comfy_root is not None and isinstance(entry, dict):
+                    sub = (entry.get("subfolder") or "")
+                    if not (isinstance(sub, str) and sub.split("/", 1)[0].casefold() == "h3toybox"):
+                        candidate = _safe_output_path(comfy_root, entry)
+                        if candidate is not None and candidate.suffix.lower() in library.IMAGE:
+                            path = candidate
                 if path is None or path in seen:
                     continue
                 seen.add(path)

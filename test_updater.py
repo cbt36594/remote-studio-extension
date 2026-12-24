@@ -243,33 +243,33 @@ class UpdaterAndHotReloadTests(unittest.TestCase):
                 )
 
             # No GitHub release yet -> clean no_release, no false update alarm.
-            cap6 = asyncio.run(shell._dispatch_get(mk_req("capabilities")))
-            self.assertEqual(cap6["extension_version"], 6)
-            self.assertTrue(cap6["self_update"])
-            self.assertFalse(cap6["remote_update_available"])
+            cap7 = asyncio.run(shell._dispatch_get(mk_req("capabilities")))
+            self.assertEqual(cap7["extension_version"], 7)
+            self.assertTrue(cap7["self_update"])
+            self.assertFalse(cap7["remote_update_available"])
 
             chk0 = asyncio.run(shell._dispatch_get(mk_req("update/check", query={"force": "1"})))
             self.assertEqual(chk0["status"], "no_release")
             self.assertFalse(chk0["update_available"])
 
-            # Publish v7 with a brand-new route /remote-studio/ping-v7!
-            files_v7 = _base_files_from_dir(self.pkg_dir)
-            rt_v7 = files_v7["runtime.py"].decode("utf-8").replace("EXTENSION_VERSION = 6", "EXTENSION_VERSION = 7")
-            rt_v7 += (
-                "\nasync def ping_v7(request):\n"
+            # Publish v8 with a brand-new route /remote-studio/ping-v8!
+            files_v8 = _base_files_from_dir(self.pkg_dir)
+            rt_v8 = files_v8["runtime.py"].decode("utf-8").replace("EXTENSION_VERSION = 7", "EXTENSION_VERSION = 8")
+            rt_v8 += (
+                "\nasync def ping_v8(request):\n"
                 "    _check(request)\n"
-                "    return web.json_response({'pong': 7})\n"
-                "_GET_ROUTES['ping-v7'] = ping_v7\n"
+                "    return web.json_response({'pong': 8})\n"
+                "_GET_ROUTES['ping-v8'] = ping_v8\n"
             )
-            files_v7["runtime.py"] = rt_v7.encode("utf-8")
-            manifest_v7, zip_v7 = _make_bundle(files_v7, 7, tag="v7", shell_version=1)
-            self.srv.publish(manifest_v7, zip_v7)
+            files_v8["runtime.py"] = rt_v8.encode("utf-8")
+            manifest_v8, zip_v8 = _make_bundle(files_v8, 8, tag="v8", shell_version=1)
+            self.srv.publish(manifest_v8, zip_v8)
 
-            # Force check detects v7.
-            chk7 = asyncio.run(shell._dispatch_get(mk_req("update/check", query={"force": "1"})))
-            self.assertTrue(chk7["update_available"])
-            self.assertEqual(chk7["latest_version"], 7)
-            self.assertEqual(chk7["latest_tag"], "v7")
+            # Force check detects v8.
+            chk8 = asyncio.run(shell._dispatch_get(mk_req("update/check", query={"force": "1"})))
+            self.assertTrue(chk8["update_available"])
+            self.assertEqual(chk8["latest_version"], 8)
+            self.assertEqual(chk8["latest_tag"], "v8")
 
             # Security check: browser Origin & non-loopback rejected on update endpoints.
             with self.assertRaises(PermissionError):
@@ -279,7 +279,7 @@ class UpdaterAndHotReloadTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 asyncio.run(shell._dispatch_post(mk_req("update/apply", content_type="text/plain")))
 
-            # Apply hot-reload update to v7 inside active lifecycle!
+            # Apply hot-reload update to v8 inside active lifecycle!
             async def run_hot_reload():
                 gen = shell._lifecycle(host.app)
                 await gen.__anext__()
@@ -291,18 +291,18 @@ class UpdaterAndHotReloadTests(unittest.TestCase):
                     self.assertTrue(res["updated"])
                     self.assertTrue(res["reloaded"])
                     self.assertFalse(res["restart_required"])
-                    self.assertEqual(res["extension_version"], 7)
+                    self.assertEqual(res["extension_version"], 8)
                     self.assertFalse(old_rt._bg_active)
                     self.assertTrue(shell.runtime()._bg_active)
                     # Verify session key preserved across hot-reload!
                     self.assertEqual(shell.runtime().library.SESSION, initial_session)
-                    # Capabilities & brand-new v7 route immediately active without restart!
-                    cap7 = await shell._dispatch_get(mk_req("capabilities"))
-                    self.assertEqual(cap7["extension_version"], 7)
-                    self.assertFalse(cap7["remote_update_available"])
-                    self.assertFalse(cap7["restart_required"])
-                    pong = await shell._dispatch_get(mk_req("ping-v7"))
-                    self.assertEqual(pong["pong"], 7)
+                    # Capabilities & brand-new v8 route immediately active without restart!
+                    cap8 = await shell._dispatch_get(mk_req("capabilities"))
+                    self.assertEqual(cap8["extension_version"], 8)
+                    self.assertFalse(cap8["remote_update_available"])
+                    self.assertFalse(cap8["restart_required"])
+                    pong = await shell._dispatch_get(mk_req("ping-v8"))
+                    self.assertEqual(pong["pong"], 8)
                     # Calling update/apply again reports already_current.
                     again = await shell._dispatch_post(mk_req("update/apply"))
                     self.assertFalse(again["updated"])
@@ -315,26 +315,26 @@ class UpdaterAndHotReloadTests(unittest.TestCase):
 
             asyncio.run(run_hot_reload())
 
-            # Fresh ComfyUI restart boots directly into v7 via versions/current.json!
+            # Fresh ComfyUI restart boots directly into v8 via versions/current.json!
             fresh_mods, _, fresh_host = _fake_comfy_modules(self.pkg_dir)
             restarted_shell, _, _, _ = _load_shell(self.pkg_dir, mods=fresh_mods, server_instance=fresh_host)
-            self.assertEqual(restarted_shell.runtime().EXTENSION_VERSION, 7)
+            self.assertEqual(restarted_shell.runtime().EXTENSION_VERSION, 8)
 
-            # Publish broken v8 (raises at import time) -> rollback preserves v7!
-            files_v8 = dict(files_v7)
-            files_v8["runtime.py"] = b"EXTENSION_VERSION = 8\nraise RuntimeError('broken runtime')\n"
-            manifest_v8, zip_v8 = _make_bundle(files_v8, 8, tag="v8", shell_version=1)
-            self.srv.publish(manifest_v8, zip_v8)
+            # Publish broken v9 (raises at import time) -> rollback preserves v8!
+            files_v9 = dict(files_v8)
+            files_v9["runtime.py"] = b"EXTENSION_VERSION = 9\nraise RuntimeError('broken runtime')\n"
+            manifest_v9, zip_v9 = _make_bundle(files_v9, 9, tag="v9", shell_version=1)
+            self.srv.publish(manifest_v9, zip_v9)
             fail_res = asyncio.run(shell._dispatch_post(mk_req("update/apply")))
             self.assertEqual(fail_res.status, 500)
-            self.assertEqual(shell.runtime().EXTENSION_VERSION, 7)
+            self.assertEqual(shell.runtime().EXTENSION_VERSION, 8)
 
-            # Publish v9 requiring shell_version=2 -> updates __init__.py with backup & sets restart_required=True!
-            files_v9 = dict(files_v7)
-            files_v9["runtime.py"] = files_v7["runtime.py"].decode("utf-8").replace("EXTENSION_VERSION = 7", "EXTENSION_VERSION = 9").encode("utf-8")
-            files_v9["__init__.py"] = files_v7["__init__.py"].decode("utf-8").replace("SHELL_VERSION = 1", "SHELL_VERSION = 2").encode("utf-8")
-            manifest_v9, zip_v9 = _make_bundle(files_v9, 9, tag="v9", shell_version=2)
-            self.srv.publish(manifest_v9, zip_v9)
+            # Publish v10 requiring shell_version=2 -> updates __init__.py with backup & sets restart_required=True!
+            files_v10 = dict(files_v8)
+            files_v10["runtime.py"] = files_v8["runtime.py"].decode("utf-8").replace("EXTENSION_VERSION = 8", "EXTENSION_VERSION = 10").encode("utf-8")
+            files_v10["__init__.py"] = files_v8["__init__.py"].decode("utf-8").replace("SHELL_VERSION = 1", "SHELL_VERSION = 2").encode("utf-8")
+            manifest_v10, zip_v10 = _make_bundle(files_v10, 10, tag="v10", shell_version=2)
+            self.srv.publish(manifest_v10, zip_v10)
             shell_res = asyncio.run(shell._dispatch_post(mk_req("update/apply")))
             self.assertEqual(shell_res.status, 200)
             self.assertTrue(shell_res["updated"])
@@ -351,7 +351,7 @@ class UpdaterAndHotReloadTests(unittest.TestCase):
         manifest = builder.build_release(PACKAGE_SRC, out_dir)
         upd = _load_updater_module()
         validated = upd.validate_manifest(manifest)
-        self.assertEqual(validated["extension_version"], 6)
+        self.assertEqual(validated["extension_version"], 7)
         zip_bytes = (out_dir / validated["bundle"]).read_bytes()
         extracted = upd.extract_verified_bundle(zip_bytes, validated, self.root / "verify-versions")
         self.assertTrue((extracted / "runtime.py").is_file())
